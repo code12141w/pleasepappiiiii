@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>OSINT Bypass</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+  body, html { margin:0; padding:0; height:100%; background:transparent; color:#fff; font-family:'Orbitron', sans-serif; overflow:hidden; }
+  
+  #container {
+    position:fixed; top:10%; left:20px; width:380px; height:85vh; background:rgba(20,0,0,0.92);
+    border:2px solid #ff0033; border-radius:12px; box-shadow:0 0 40px #ff0033, inset 0 0 30px rgba(255,0,51,0.2);
+    display:none; flex-direction:column; backdrop-filter:blur(8px);
+  }
+  
+  #header {
+    background: linear-gradient(90deg, #ff0033, #cc0022); padding:15px 20px; text-align:center;
+    font-size:28px; font-weight:900; letter-spacing:3px; text-shadow:0 0 20px #ff3366;
+    border-bottom:3px solid #ff3366; position:relative;
+  }
+  
+  #header::before {
+    content:""; position:absolute; top:0; left:0; right:0; bottom:0;
+    background:radial-gradient(circle at 50% 50%, rgba(255,255,255,0.1), transparent 70%);
+  }
+  
+  #path {
+    margin-top:15px; font-size:14px; color:#ff6688; text-shadow:0 0 10px #ff0033;
+  }
+  
+  #menu {
+    flex:1; overflow-y:auto; padding:10px 15px;
+  }
+  
+  .item {
+    padding:14px 18px; margin:8px 0; background:rgba(255,255,255,0.04); border-left:4px solid transparent;
+    border-radius:0 8px 8px 0; display:flex; justify-content:space-between; align-items:center;
+    transition:all 0.2s; cursor:default; font-weight:600;
+  }
+  
+  .item.hovered {
+    background:rgba(255,0,51,0.25); border-left:4px solid #ff0033; transform:translateX(8px);
+    box-shadow:0 0 20px rgba(255,0,51,0.4);
+  }
+  
+  .item.checkbox::before { content:"[ ]"; margin-right:12px; color:#ff6688; }
+  .item.checkbox.checked::before { content:"[X]"; color:#00ff00; }
+  
+  .item.subMenu .right { color:#ff6688; }
+  .item.subMenu .right::after { content:">"; margin-left:10px; font-size:18px; }
+  
+  .item.divider {
+    text-align:center; color:#ff3355; font-style:italic; border-bottom:2px dashed #ff0033; padding:12px; margin:15px 0;
+  }
+  
+  #footer {
+    background:rgba(0,0,0,0.8); padding:10px 20px; text-align:center; font-size:14px; color:#ff6688;
+    border-top:2px solid #ff0033;
+  }
+  
+  #player-count { color:#ff0033; font-weight:bold; }
+  
+  .scrollable .right { color:#ffff00; }
+  .slider-container { flex:1; margin:0 15px; }
+  .slider-bar { height:6px; background:#333; border-radius:3px; }
+  .slider-fill { height:100%; background:#ff0033; border-radius:3px; width:60%; }
+  .slider-knob { position:absolute; top:-8px; left:60%; width:20px; height:20px; background:#fff; border-radius:50%; transform:translateX(-50%); box-shadow:0 0 15px #ff0033; }
+  
+  #notifications { position:fixed; bottom:30px; left:30px; display:flex; flex-direction:column-reverse; gap:12px; z-index:999; }
+  .notif { padding:16px 30px; border-radius:10px; background:#ff0033; min-width:300px; box-shadow:0 0 20px #ff0033; animation:pop 0.4s; }
+  @keyframes pop { from {transform:scale(0.8); opacity:0;} to {transform:scale(1); opacity:1;} }
+</style>
+</head>
+<body>
+
+<div id="container">
+  <div id="header">
+    <div>OSINT Bypass</div>
+    <div id="path">Main Menu</div>
+  </div>
+  
+  <div id="menu"></div>
+  
+  <div id="footer">
+    OSINT Bypass (v1.0.0) <span id="player-count">[0/64]</span>
+  </div>
+</div>
+
+<div id="notifications"></div>
+
+<script>
+  const container = document.getElementById('container');
+  const pathEl = document.getElementById('path');
+  const menuEl = document.getElementById('menu');
+  const playerCount = document.getElementById('player-count');
+  const notifsEl = document.getElementById('notifications');
+  
+  let currentElements = [];
+  
+  function updatePath(path=[]) {
+    pathEl.innerText = path.length ? path.join(' > ') : 'Main Menu';
+  }
+  
+  function renderItem(el) {
+    let div = document.createElement('div');
+    div.className = 'item ' + (el.type || '');
+    
+    let left = el.label || '';
+    let right = '';
+    
+    if (el.type?.includes('checkbox')) {
+      div.classList.add(el.checked ? 'checked' : '');
+    }
+    if (el.type === 'subMenu') right = '<span class="right">></span>';
+    if (el.type?.includes('scrollable')) right = `<span class="right">${el.values?.[el.value-1] || ''}</span>`;
+    if (el.type?.includes('slider')) {
+      let val = el.value ?? el.min ?? 0;
+      right = val.toFixed(2);
+      let slider = `<div class="slider-container"><div class="slider-bar"><div class="slider-fill" style="width:${((val-(el.min||0))/((el.max||100)-(el.min||0)))*100}%"><div class="slider-knob"></div></div></div></div>`;
+      div.innerHTML = `<span>${left}</span>${slider}<span>${right}</span>`;
+      return div;
+    }
+    
+    div.innerHTML = `<span>${left}</span>${right}`;
+    return div;
+  }
+  
+  function updateElements(elements, hoveredIdx) {
+    currentElements = elements || [];
+    menuEl.innerHTML = '';
+    currentElements.forEach((el, i) => {
+      let item = renderItem(el);
+      if (i === hoveredIdx) item.classList.add('hovered');
+      menuEl.appendChild(item);
+    });
+  }
+  
+  function updateHover(index) {
+    document.querySelectorAll('.item').forEach((it, i) => it.classList.toggle('hovered', i === index));
+  }
+  
+  function showNotification(type, title, desc, duration = 4000) {
+    let div = document.createElement('div');
+    div.className = 'notif';
+    div.innerHTML = `<strong>${title}</strong><br>${desc}`;
+    notifsEl.appendChild(div);
+    setTimeout(() => div.remove(), duration);
+  }
+  
+  // Auto-show preview (remove this block when using in-game)
+  window.addEventListener('load', () => {
+    setTimeout(() => {
+      container.style.display = 'flex';
+      updatePath(['Main Menu', 'Self']);
+      updateElements([
+        {type:'subMenu',label:'Self'},
+        {type:'subMenu',label:'Server'},
+        {type:'subMenu',label:'Weapon'},
+        {type:'subMenu',label:'Vehicle'},
+        {type:'subMenu',label:'Emotes'},
+        {type:'subMenu',label:'Teleports'},
+        {type:'subMenu',label:'Settings'}
+      ], 1);
+      playerCount.innerText = '[17/64]';
+    }, 100);
+  });
+  
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d?.action) return;
+    
+    if (d.action === 'showUI') {
+      container.style.display = d.visible ? 'flex' : 'none';
+      if (d.visible) {
+        updatePath(d.path);
+        updateElements(d.elements, d.index);
+        playerCount.innerText = d.playerCount ? `[${d.playerCount}/64]` : '[?/64]';
+      }
+    }
+    else if (d.action === 'updateElements') {
+      updatePath(d.path);
+      updateElements(d.elements, d.index);
+    }
+    else if (d.action === 'keydown') updateHover(d.index);
+    else if (d.action === 'showNotification') showNotification(d.type, d.title, d.desc, d.duration);
+  });
+</script>
+</body>
+</html>
